@@ -1,38 +1,11 @@
-# GrowTree 部署手册(腾讯云轻量 · CentOS · IP+HTTP)
+# GrowTree 部署手册(腾讯云轻量 · IP+HTTP)
 
-目标服务器:`43.139.43.172`(CentOS)
+目标服务器:`43.139.43.172`
 访问方式:`http://43.139.43.172:8000`(IP 直连,无域名/HTTPS)
 
 应用形态:单进程 FastAPI,同时提供 `/api/*` 接口与前端静态页;数据库为本地 SQLite 文件;含进程内定时提醒任务。用 systemd 托管,开机自启 + 崩溃自动重启。
 
----
-
-## 为什么用 Miniconda 装 Python
-
-代码用了 Python 3.10+ 语法(如 `str | None`)。CentOS 7 自带 Python 3.6、CentOS 8/Stream 也未必是 3.10+。为避免和系统 Python 冲突,部署脚本用 Miniconda 建一个独立的 3.11 环境,干净、可控、可整体删除。
-
-> **CentOS 7 GLIBC 注意**:CentOS 7 的 GLIBC 是 2.17,而**最新版 Miniconda 要求 GLIBC ≥ 2.28**,直接装会报
-> `Installer requires GLIBC >=2.28, but system has 2.17`。脚本因此固定使用
-> `Miniconda3-py311_24.1.2-0`(兼容 GLIBC 2.17 的版本)。
-> (CentOS 7 已于 2024-06 EOL,长期使用建议换 CentOS Stream / Rocky / Ubuntu。)
-
-## 常见报错
-
-### `Installer requires GLIBC >=2.28, but system has 2.17`
-装 Miniconda 时报此错——已在脚本中通过固定版本 `py311_24.1.2-0` 解决。若你手动装过残缺的
-`/opt/miniconda3`,先 `rm -rf /opt/miniconda3` 再重跑脚本(数据库在 `/opt/growtree/data/`,不受影响)。
-
-### `Failed building wheel for greenlet` / `g++ failed with exit code 1`
-CentOS 7 的老编译器(g++ 4.8)编译不了新版 `greenlet`/`uvloop` 等的源码,而它们的新 wheel 只发
-`manylinux_2_28`。脚本第 3 步已改为**先从 conda-forge 装这些包的预编译二进制**,再 `pip install`,绕开编译。
-若你在旧版脚本上撞到此错,可手动补救后继续:
-
-```bash
-/opt/miniconda3/bin/conda install -y -n growtree -c conda-forge \
-  greenlet uvloop httptools watchfiles cryptography bcrypt cffi pydantic
-/opt/miniconda3/envs/growtree/bin/pip install -r /opt/growtree/requirements.txt
-bash /opt/growtree/deploy/server_setup.sh   # 幂等,补完剩余步骤
-```
+Python 环境:直接用系统 Python 3.10+ 建 venv(`/opt/growtree/.venv`),不引入 conda。代码用了 3.10+ 语法(如 `str | None`),**系统 Python 必须 ≥ 3.10**。
 
 ---
 
@@ -40,11 +13,15 @@ bash /opt/growtree/deploy/server_setup.sh   # 幂等,补完剩余步骤
 
 以下命令在**你的服务器**上以 root 执行(除标注"本机"的步骤)。
 
-### 1. 安装 git 并拉取代码
+### 1. 安装 git、Python 并拉取代码
 
 ```bash
-yum install -y git       # 或 dnf install -y git
-mkdir -p /opt
+# Ubuntu/Debian
+apt update && apt install -y git python3 python3-venv
+# 或 Rocky/Alma/CentOS Stream
+# dnf install -y git python3.11
+
+python3 --version        # 确认 >= 3.10
 git clone https://github.com/Nukker/GrowTree.git /opt/growtree
 ```
 
@@ -81,13 +58,13 @@ scp -r frontend/dist root@43.139.43.172:/opt/growtree/frontend/
 bash /opt/growtree/deploy/server_setup.sh
 ```
 
-脚本会依次:装 Miniconda → 建 3.11 环境并装依赖 → 生成 `/etc/growtree.env`(内含强随机 JWT secret,权限 600)→ 写 systemd 服务 → 放行防火墙 → 启动。
+脚本会依次:检查 dist → 选定 Python 3.10+ → 建 venv 并 `pip install` 依赖(用清华镜像加速)→ 生成 `/etc/growtree.env`(内含强随机 JWT secret,权限 600)→ 写 systemd 服务并放行本机防火墙 → 启动。幂等,可重复执行。
 
 ### 5. 腾讯云控制台放行端口
 
 轻量服务器的**防火墙/安全组**默认不放行 8000。到腾讯云控制台 →
 轻量应用服务器 → 防火墙 → 添加规则:**TCP 8000** 放通。
-(脚本只处理了服务器内的 firewalld,云平台这层必须手动开。)
+(脚本只处理了服务器内的 firewalld/ufw,云平台这层必须手动开。)
 
 ### 6. 验证
 
@@ -114,8 +91,31 @@ journalctl -u growtree -f        # 实时日志
 # 1)本机:改代码 → git push;若动了前端 → npm run build 并 scp 上传 dist(步骤 2、3)
 # 2)服务器:
 cd /opt/growtree && git pull
-/opt/miniconda3/envs/growtree/bin/python -m pip install -r requirements.txt  # 依赖变了才需要
+/opt/growtree/.venv/bin/python -m pip install -r requirements.txt  # 依赖变了才需要
 systemctl restart growtree
+```
+
+---
+
+## 常见报错
+
+### 浏览器"拒绝了连接请求"(connection refused)
+说明 8000 端口没有进程在监听。按顺序排查:
+```bash
+systemctl status growtree --no-pager     # 是否 active (running)
+journalctl -u growtree -n 40 --no-pager  # 起不来时看这里的报错
+ss -tlnp | grep 8000                      # 确认监听在 0.0.0.0:8000
+```
+- 服务未 running:多半是依赖没装全或 dist 没上传导致启动即退,看日志定位。
+- 本地 `curl 127.0.0.1:8000/api/health` 通、但外部访问不了:去腾讯云控制台安全组放行 TCP 8000(云安全组拦截通常表现为**超时**;refused 更可能是服务本身或本机防火墙)。
+
+### `python3: command not found` 或版本低于 3.10
+按第 1 步安装 Python 3.10+。脚本会自动在 `python3.12/3.11/3.10/python3` 中挑一个 ≥3.10 的。
+
+### `pip install` 卡住或超时
+脚本默认走清华 PyPI 镜像;若镜像异常会自动回退官方源。也可手动重试:
+```bash
+/opt/growtree/.venv/bin/python -m pip install -r /opt/growtree/requirements.txt
 ```
 
 ---
@@ -135,6 +135,5 @@ systemctl restart growtree
 systemctl disable --now growtree
 rm -f /etc/systemd/system/growtree.service /etc/growtree.env
 systemctl daemon-reload
-rm -rf /opt/growtree            # 含数据库,慎重
-rm -rf /opt/miniconda3          # 如不再需要该 Python 环境
+rm -rf /opt/growtree            # 含数据库和 .venv,慎重
 ```
