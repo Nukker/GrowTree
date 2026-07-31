@@ -52,6 +52,12 @@ if [ ! -d "$CONDA_DIR/envs/$ENV_NAME" ]; then
   "$CONDA_DIR/bin/conda" create -y -n "$ENV_NAME" "python=$PY_VERSION"
 fi
 PY="$CONDA_DIR/envs/$ENV_NAME/bin/python"
+
+# CentOS 7 的 GLIBC(2.17)与老编译器装不了新版 greenlet/uvloop 等的源码,
+# 而这些包的新 wheel 只发 manylinux_2_28。改从 conda-forge 装预编译二进制,
+# 绕开编译。requirements.txt 未钉版本,故后续 pip 会认定已满足、不再重装。
+"$CONDA_DIR/bin/conda" install -y -n "$ENV_NAME" -c conda-forge \
+  greenlet uvloop httptools watchfiles cryptography bcrypt cffi pydantic
 "$PY" -m pip install --upgrade pip
 "$PY" -m pip install -r "$APP_DIR/requirements.txt"
 

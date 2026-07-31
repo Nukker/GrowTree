@@ -13,9 +13,26 @@
 
 > **CentOS 7 GLIBC 注意**:CentOS 7 的 GLIBC 是 2.17,而**最新版 Miniconda 要求 GLIBC ≥ 2.28**,直接装会报
 > `Installer requires GLIBC >=2.28, but system has 2.17`。脚本因此固定使用
-> `Miniconda3-py311_24.1.2-0`(兼容 GLIBC 2.17 的版本)。GrowTree 的依赖都是纯 Python 或有通用 wheel,
-> 不涉及需要新 GLIBCXX 的重型包,装依赖不会踩到符号缺失的坑。
+> `Miniconda3-py311_24.1.2-0`(兼容 GLIBC 2.17 的版本)。
 > (CentOS 7 已于 2024-06 EOL,长期使用建议换 CentOS Stream / Rocky / Ubuntu。)
+
+## 常见报错
+
+### `Installer requires GLIBC >=2.28, but system has 2.17`
+装 Miniconda 时报此错——已在脚本中通过固定版本 `py311_24.1.2-0` 解决。若你手动装过残缺的
+`/opt/miniconda3`,先 `rm -rf /opt/miniconda3` 再重跑脚本(数据库在 `/opt/growtree/data/`,不受影响)。
+
+### `Failed building wheel for greenlet` / `g++ failed with exit code 1`
+CentOS 7 的老编译器(g++ 4.8)编译不了新版 `greenlet`/`uvloop` 等的源码,而它们的新 wheel 只发
+`manylinux_2_28`。脚本第 3 步已改为**先从 conda-forge 装这些包的预编译二进制**,再 `pip install`,绕开编译。
+若你在旧版脚本上撞到此错,可手动补救后继续:
+
+```bash
+/opt/miniconda3/bin/conda install -y -n growtree -c conda-forge \
+  greenlet uvloop httptools watchfiles cryptography bcrypt cffi pydantic
+/opt/miniconda3/envs/growtree/bin/pip install -r /opt/growtree/requirements.txt
+bash /opt/growtree/deploy/server_setup.sh   # 幂等,补完剩余步骤
+```
 
 ---
 
