@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# Data
+data/*.db
+data/*.log
+
+# Logs
+*.log
+
+# Node / frontend
+node_modules/
+frontend/dist/
+
+# Env
+.env
