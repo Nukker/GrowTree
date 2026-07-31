@@ -30,13 +30,17 @@ echo "==> 1/7 检查代码与前端产物"
 }
 
 echo "==> 2/7 安装 Miniconda(提供独立 Python $PY_VERSION,不污染系统)"
+# 固定用 py311_24.1.2-0:这是兼容 CentOS 7 GLIBC 2.17 的版本。
+# 最新版 Miniconda 要求 GLIBC >=2.28,在 CentOS 7 上会报
+# "Installer requires GLIBC >=2.28, but system has 2.17" 而无法安装。
+CONDA_INSTALLER="Miniconda3-py311_24.1.2-0-Linux-x86_64.sh"
 if [ ! -d "$CONDA_DIR" ]; then
   TMP_SH="/tmp/miniconda.sh"
   # 用清华镜像,国内服务器更快;失败时回退官方源
   curl -fsSL -o "$TMP_SH" \
-    "https://mirrors.tuna.tsinghua.edu.cn/anaconda/miniconda/Miniconda3-latest-Linux-x86_64.sh" \
+    "https://mirrors.tuna.tsinghua.edu.cn/anaconda/miniconda/$CONDA_INSTALLER" \
     || curl -fsSL -o "$TMP_SH" \
-    "https://repo.anaconda.com/miniconda/Miniconda3-latest-Linux-x86_64.sh"
+    "https://repo.anaconda.com/miniconda/$CONDA_INSTALLER"
   bash "$TMP_SH" -b -p "$CONDA_DIR"
   rm -f "$TMP_SH"
 else

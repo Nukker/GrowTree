@@ -11,6 +11,12 @@
 
 代码用了 Python 3.10+ 语法(如 `str | None`)。CentOS 7 自带 Python 3.6、CentOS 8/Stream 也未必是 3.10+。为避免和系统 Python 冲突,部署脚本用 Miniconda 建一个独立的 3.11 环境,干净、可控、可整体删除。
 
+> **CentOS 7 GLIBC 注意**:CentOS 7 的 GLIBC 是 2.17,而**最新版 Miniconda 要求 GLIBC ≥ 2.28**,直接装会报
+> `Installer requires GLIBC >=2.28, but system has 2.17`。脚本因此固定使用
+> `Miniconda3-py311_24.1.2-0`(兼容 GLIBC 2.17 的版本)。GrowTree 的依赖都是纯 Python 或有通用 wheel,
+> 不涉及需要新 GLIBCXX 的重型包,装依赖不会踩到符号缺失的坑。
+> (CentOS 7 已于 2024-06 EOL,长期使用建议换 CentOS Stream / Rocky / Ubuntu。)
+
 ---
 
 ## 部署步骤
